@@ -1,0 +1,50 @@
+name: Build Windows SMS Inbox Tool
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - 'api/desktop.js'
+      - '.github/workflows/build-windows-tool.yml'
+      - '.gitignore'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build Windows executable
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name SMSInboxTool desktop/sms_inbox_gui.py
+
+      - name: Package executable and README
+        shell: pwsh
+        run: |
+          $packageDir = Join-Path $env:RUNNER_TEMP 'sms-inbox-windows-tool'
+          if (Test-Path $packageDir) {
+            Remove-Item -Path $packageDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Path $packageDir | Out-Null
+          Copy-Item -Path 'dist/SMSInboxTool.exe' -Destination $packageDir
+          Copy-Item -Path 'desktop/README.txt' -Destination $packageDir
+          Compress-Archive -Path (Join-Path $packageDir '*') -DestinationPath (Join-Path $env:RUNNER_TEMP 'sms-inbox-windows-tool.zip') -Force
+
+      - name: Upload Windows tool ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: sms-inbox-windows-tool
+          path: ${{ runner.temp }}/sms-inbox-windows-tool.zip
+          if-no-files-found: error
