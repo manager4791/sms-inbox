@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMS Inbox</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #141c30;
+      --panel2: #10182a;
+      --text: #edf2ff;
+      --muted: #9aa8c2;
+      --line: #28344d;
+      --blue: #7598ff;
+      --green: #53d6a2;
+      --red: #ff7785;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 15% 0%, #1a2a4e 0, var(--bg) 42%);
+      color: var(--text);
+      font-family: Arial, Tahoma, sans-serif;
+    }
+    header {
+      padding: 22px 6%;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand { font-size: 21px; font-weight: 700; }
+    .brand span { color: var(--blue); }
+    .tagline { color: var(--muted); font-size: 13px; }
+    main { width: min(820px, 92%); margin: 42px auto; }
+    .card {
+      background: linear-gradient(145deg, var(--panel), var(--panel2));
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 26px;
+      box-shadow: 0 18px 50px #0005;
+      margin-bottom: 18px;
+    }
+    h1, h2 { margin: 0 0 12px; }
+    h1 { font-size: 27px; }
+    h2 { font-size: 20px; }
+    p { color: var(--muted); line-height: 1.7; }
+    label { display: block; margin: 16px 0 7px; color: #dce5fa; font-size: 14px; }
+    input, select {
+      width: 100%;
+      padding: 12px 13px;
+      background: #0b1222;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+    input:focus, select:focus { border-color: var(--blue); }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 17px;
+      color: #07101f;
+      background: var(--blue);
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 16px;
+    }
+    button.secondary { color: var(--text); background: #263450; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .notice {
+      display: none;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      margin: 0 0 16px;
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .notice.show { display: block; }
+    .notice.error { border-color: #853f50; color: #ffd9de; background: #3b1720; }
+    .notice.ok { border-color: #286c59; color: #caffea; background: #102b25; }
+    .hidden { display: none !important; }
+    .small { font-size: 13px; color: var(--muted); }
+    .linkbox {
+      direction: ltr;
+      word-break: break-all;
+      padding: 13px;
+      background: #09101e;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      color: #b8c9ff;
+      margin-top: 10px;
+    }
+    .otp {
+      direction: ltr;
+      text-align: center;
+      font-size: clamp(34px, 9vw, 58px);
+      letter-spacing: 9px;
+      font-weight: 800;
+      color: var(--green);
+      padding: 22px 8px;
+      border: 1px dashed #34745f;
+      background: #0c211d;
+      border-radius: 14px;
+      margin: 18px 0;
+    }
+    .details {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .detail {
+      background: #0b1222;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .detail b { display: block; margin-bottom: 6px; }
+    @media (max-width: 600px) {
+      header { align-items: flex-start; flex-direction: column; }
+      .card { padding: 20px; }
+      .row, .details { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span>SMS</span> Inbox</div>
+    <div class="tagline">إدارة الأرقام والرسائل في مكان واحد</div>
+  </header>
+
+  <main>
+    <div id="notice" class="notice"></div>
+
+    <section id="loginView" class="card hidden">
+      <h1>تسجيل الدخول</h1>
+      <p>الدخول مخصص لصاحب الحساب فقط. رابط عرض الرسالة الخاص يفتح مباشرة من غير تسجيل دخول.</p>
+      <form id="loginForm">
+        <label for="email">الإيميل</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">كلمة المرور</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button id="loginButton" type="submit">دخول</button>
+      </form>
+    </section>
+
+    <section id="dashboardView" class="card hidden">
+      <div class="row">
+        <div>
+          <h1>لوحة الأرقام</h1>
+          <p>اختار الدولة والخدمة والمنتج المتاح. قبل الشراء هتظهر لك رسالة تأكيد بالسعر.</p>
+        </div>
+        <div style="text-align:left">
+          <button id="logoutButton" class="secondary" type="button">تسجيل خروج</button>
+        </div>
+      </div>
+
+      <label for="country">الدولة</label>
+      <select id="country"><option value="">تحميل الدول...</option></select>
+
+      <label for="service">الخدمة</label>
+      <select id="service" disabled><option value="">اختار الدولة أولًا</option></select>
+
+      <label for="product">المنتج / السعر</label>
+      <select id="product" disabled><option value="">اختار الخدمة أولًا</option></select>
+
+      <button id="buyButton" type="button" disabled>شراء رقم</button>
+      <p class="small">الشراء يخصم من رصيد SMSCode. لن يتم الشراء إلا بعد تأكيدك في نافذة التأكيد.</p>
+
+      <div id="purchaseResult" class="hidden">
+        <hr style="border-color:var(--line); margin:22px 0">
+        <h2>تم طلب الرقم</h2>
+        <div class="details">
+          <div class="detail"><b>الرقم</b><span id="phoneNumber">—</span></div>
+          <div class="detail"><b>الحالة</b><span id="orderStatus">—</span></div>
+        </div>
+        <p>ده رابط خاص لعرض الرسالة. احتفظ به وشاركه فقط مع الشخص المسموح له برؤية الرسائل.</p>
+        <div id="shareLink" class="linkbox"></div>
+        <button id="copyLinkButton" class="secondary" type="button">نسخ الرابط</button>
+      </div>
+    </section>
+
+    <section id="shareView" class="card hidden">
+      <h1>الرسالة الواردة</h1>
+      <p>الصفحة بتتحقق تلقائيًا من وصول رسالة جديدة.</p>
+      <div class="details">
+        <div class="detail"><b>الرقم</b><span id="sharePhone">—</span></div>
+        <div class="detail"><b>حالة الطلب</b><span id="shareStatus">جارٍ التحقق...</span></div>
+      </div>
+      <div id="otpCode" class="otp">—</div>
+      <div class="detail"><b>نص الرسالة</b><span id="smsMessage">لم تصل رسالة بعد.</span></div>
+      <p class="small">آخر تحديث: <span id="updatedAt">—</span></p>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let appConfig = null;
+    let accessToken = sessionStorage.getItem("sms_inbox_access_token") || "";
+    let products = [];
+
+    function showNotice(text, type = "") {
+      const box = $("notice");
+      box.textContent = text;
+      box.className = "notice show " + type;
+    }
+
+    function hideNotice() {
+      $("notice").className = "notice";
+      $("notice").textContent = "";
+    }
+
+    function unwrap(result) {
+      return result && result.data !== undefined ? result.data : result;
+    }
+
+    async function api(action, options = {}) {
+      const url = new URL("/api", location.origin);
+      url.searchParams.set("action", action);
+      for (const [key, value] of Object.entries(options.query || {})) {
+        if (value !== undefined && value !== null && value !== "") {
+          url.searchParams.set(key, String(value));
+        }
+      }
+
+      const headers = {};
+      if (accessToken) headers.Authorization = "Bearer " + accessToken;
+      if (options.body) headers["Content-Type"] = "application/json";
+
+      const response = await fetch(url, {
+        method: options.method || "GET",
+        headers,
+        body: options.body ? JSON.stringify(options.body) : undefined
+      });
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.ok === false) {
+        throw new Error(result.error || result.message || "حصل خطأ في الاتصال.");
+      }
+      return result;
+    }
+
+    async function loadConfig() {
+      const result = await api("config");
+      appConfig = unwrap(result);
+      if (!appConfig.supabaseUrl || !appConfig.publishableKey) {
+        throw new Error("إعدادات الاتصال غير مكتملة. هنضيفها بعد نشر التطبيق.");
+      }
+    }
+
+    function showLogin() {
+      $("loginView").classList.remove("hidden");
+      $("dashboardView").classList.add("hidden");
+      $("shareView").classList.add("hidden");
+    }
+
+    async function showDashboard() {
+      $("loginView").classList.add("hidden");
+      $("dashboardView").classList.remove("hidden");
+      $("shareView").classList.add("hidden");
+      await loadCountries();
+    }
+
+    async function checkLogin() {
+      if (!accessToken) return false;
+      const response = await fetch(appConfig.supabaseUrl + "/auth/v1/user", {
+        headers: {
+          apikey: appConfig.publishableKey,
+          Authorization: "Bearer " + accessToken
+        }
+      });
+      if (!response.ok) {
+        sessionStorage.removeItem("sms_inbox_access_token");
+        accessToken = "";
+        return false;
+      }
+      return true;
+    }
+
+    $("loginForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      hideNotice();
+      $("loginButton").disabled = true;
+      try {
+        const response = await fetch(
+          appConfig.supabaseUrl + "/auth/v1/token?grant_type=password",
+          {
+            method: "POST",
+            headers: {
+              apikey: appConfig.publishableKey,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              email: $("email").value.trim(),
+              password: $("password").value
+            })
+          }
+        );
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.msg || result.message || "بيانات الدخول غير صحيحة.");
+        accessToken = result.access_token;
+        sessionStorage.setItem("sms_inbox_access_token", accessToken);
+        $("password").value = "";
+        showNotice("تم تسجيل الدخول.", "ok");
+        await showDashboard();
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        $("loginButton").disabled = false;
+      }
+    });
+
+    $("logoutButton").addEventListener("click", () => {
+      sessionStorage.removeItem("sms_inbox_access_token");
+      accessToken = "";
+      showLogin();
+      showNotice("تم تسجيل الخروج.");
+    });
+
+    async function loadCountries() {
+      const select = $("country");
+      select.innerHTML = '<option value="">تحميل الدول...</option>';
+      const result = await api("countries");
+      const rows = unwrap(result);
+      select.innerHTML = '<option value="">اختار الدولة</option>';
+      for (const row of rows || []) {
+        const option = document.createElement("option");
+        option.value = row.id;
+        option.textContent = (row.emoji ? row.emoji + " " : "") + row.name;
+        select.appendChild(option);
+      }
+    }
+
+    $("country").addEventListener("change", async () => {
+      $("service").innerHTML = '<option value="">تحميل الخدمات...</option>';
+      $("service").disabled = true;
+      $("product").innerHTML = '<option value="">اختار الخدمة أولًا</option>';
+      $("product").disabled = true;
+      $("buyButton").disabled = true;
+      if (!$("country").value) return;
+
+      try {
+        const result = await api("services", {
+          query: { country_id: $("country").value }
+        });
+        const rows = unwrap(result);
+        $("service").innerHTML = '<option value="">اختار الخدمة</option>';
+        for (const row of rows || []) {
+          const option = document.createElement("option");
+          option.value = row.id;
+          option.textContent = row.name;
+          $("service").appendChild(option);
+        }
+        $("service").disabled = false;
+      } catch (error) {
+        showNotice(error.message, "error");
+      }
+    });
+
+    $("service").addEventListener("change", async () => {
+      $("product").innerHTML = '<option value="">تحميل المنتجات...</option>';
+      $("product").disabled = true;
+      $("buyButton").disabled = true;
+      if (!$("service").value) return;
+
+      try {
+        const result = await api("products", {
+          query: {
+            country_id: $("country").value,
+            platform_id: $("service").value
+          }
+        });
+        products = unwrap(result) || [];
+        $("product").innerHTML = '<option value="">اختار المنتج والسعر</option>';
+        for (const row of products) {
+          const option = document.createElement("option");
+          option.value = row.id;
+          option.textContent =
+            row.name + " — " + row.price + " IDR — المتاح: " + row.available;
+          $("product").appendChild(option);
+        }
+        $("product").disabled = false;
+      } catch (error) {
+        showNotice(error.message, "error");
+      }
+    });
+
+    $("product").addEventListener("change", () => {
+      $("buyButton").disabled = !$("product").value;
+    });
+
+    $("buyButton").addEventListener("click", async () => {
+      const selected = products.find((item) => String(item.id) === $("product").value);
+      if (!selected) return;
+      const confirmed = confirm(
+        "سيتم طلب رقم بسعر " + selected.price + " IDR من رصيد SMSCode. هل تريد المتابعة؟"
+      );
+      if (!confirmed) return;
+
+      hideNotice();
+      $("buyButton").disabled = true;
+      $("buyButton").textContent = "جارٍ الشراء...";
+      try {
+        const result = await api("buy", {
+          method: "POST",
+          body: { product_id: Number(selected.id) }
+        });
+        const order = result.order || unwrap(result).order;
+        const shareUrl = result.shareUrl || result.share_url || unwrap(result).shareUrl || unwrap(result).share_url;
+        $("phoneNumber").textContent = order.phone_number || "—";
+        $("orderStatus").textContent = order.status || "ACTIVE";
+        $("shareLink").textContent = shareUrl;
+        $("purchaseResult").classList.remove("hidden");
+        showNotice("تم إنشاء الطلب. احتفظ بالرابط الخاص.", "ok");
+      } catch (error) {
+        showNotice(error.message, "error");
+      } finally {
+        $("buyButton").disabled = false;
+        $("buyButton").textContent = "شراء رقم";
+      }
+    });
+
+    $("copyLinkButton").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("shareLink").textContent);
+        showNotice("تم نسخ الرابط.", "ok");
+      } catch {
+        showNotice("انسخ الرابط يدويًا من المربع.", "error");
+      }
+    });
+
+    async function refreshSharedOrder(token) {
+      try {
+        const result = await api("receive", { query: { token } });
+        const order = result.order || unwrap(result).order || unwrap(result);
+        $("sharePhone").textContent = order.phone_number || "—";
+        $("shareStatus").textContent = order.status || "—";
+        $("otpCode").textContent = order.otp_code || "في الانتظار";
+        $("smsMessage").textContent = order.otp_message || "لم تصل رسالة جديدة بعد.";
+        $("updatedAt").textContent = new Date().toLocaleTimeString("ar-EG");
+      } catch (error) {
+        $("shareStatus").textContent = "تعذر التحديث";
+        $("smsMessage").textContent = error.message;
+      }
+    }
+
+    async function start() {
+      const token = new URLSearchParams(location.search).get("token");
+      if (token) {
+        $("shareView").classList.remove("hidden");
+        $("loginView").classList.add("hidden");
+        $("dashboardView").classList.add("hidden");
+        await refreshSharedOrder(token);
+        setInterval(() => refreshSharedOrder(token), 5000);
+        return;
+      }
+
+      try {
+        await loadConfig();
+        if (await checkLogin()) {
+          await showDashboard();
+        } else {
+          showLogin();
+        }
+      } catch (error) {
+        showLogin();
+        showNotice(error.message, "error");
+      }
+    }
+
+    start();
+  </script>
+</body>
+</html>
