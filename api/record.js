@@ -1,14 +1,14 @@
 const crypto = require("crypto");
 
-function setTextHeaders(res) {
-  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+function sendCode(res, code = "", status = 200) {
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.setHeader("Pragma", "no-cache");
-}
 
-function emptyResponse(res, status) {
-  setTextHeaders(res);
-  return res.status(status).end();
+  const cleanCode =
+    code === null || code === undefined ? "" : String(code).trim();
+
+  return res.status(status).json({ code: cleanCode });
 }
 
 function requireEnv(name) {
@@ -32,10 +32,8 @@ async function getSmsData(path) {
 }
 
 module.exports = async function handler(req, res) {
-  setTextHeaders(res);
-
   if (req.method !== "GET") {
-    return emptyResponse(res, 405);
+    return sendCode(res, "", 405);
   }
 
   try {
@@ -43,7 +41,7 @@ module.exports = async function handler(req, res) {
     const token = url.searchParams.get("token") || "";
 
     if (!/^[a-f0-9]{64}$/i.test(token)) {
-      return emptyResponse(res, 404);
+      return sendCode(res, "", 404);
     }
 
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
@@ -61,35 +59,35 @@ module.exports = async function handler(req, res) {
     );
 
     if (!dbResponse.ok) {
-      return emptyResponse(res, 502);
+      return sendCode(res, "", 502);
     }
 
     const rows = await dbResponse.json().catch(() => []);
     const orderId = rows?.[0]?.smscode_order_id;
 
     if (!orderId) {
-      return emptyResponse(res, 404);
+      return sendCode(res, "", 404);
     }
 
-    const order = await getSmsData(`/orders/${encodeURIComponent(orderId)}`);
+    const order = await getSmsData(
+      `/orders/${encodeURIComponent(orderId)}`
+    );
     let code = order?.otp_code;
 
     if (code === null || code === undefined || code === "") {
       const activeOrders = await getSmsData("/orders/active").catch(() => []);
-      const matchingOrder = (activeOrders || []).find(
-        (item) => Number(item.id) === Number(orderId)
-      );
+      const matchingOrder = Array.isArray(activeOrders)
+        ? activeOrders.find(
+            (item) => Number(item.id) === Number(orderId)
+          )
+        : null;
+
       code = matchingOrder?.otp_code;
     }
 
-    if (code === null || code === undefined || code === "") {
-      return emptyResponse(res, 204);
-    }
-
-    setTextHeaders(res);
-    return res.status(200).send(String(code).trim());
+    return sendCode(res, code || "");
   } catch (error) {
     console.error("Record endpoint error:", error.message);
-    return emptyResponse(res, 500);
+    return sendCode(res, "", 500);
   }
 };
