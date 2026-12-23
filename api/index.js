@@ -111,7 +111,7 @@ function buildShareUrl(req, token) {
   const host = req.headers["x-forwarded-host"] || req.headers.host;
   const protocol = req.headers["x-forwarded-proto"] || "https";
   const base = (process.env.SITE_URL || `${protocol}://${host}`).replace(/\/+$/, "");
-  return `${base}/?token=${encodeURIComponent(token)}`;
+  return `${base}/api/record?token=${encodeURIComponent(token)}`;
 }
 
 async function handler(req, res) {
