@@ -83,7 +83,13 @@ async function supabaseRest(path, options = {}) {
     signal: AbortSignal.timeout(15000),
   });
   const payload = await readJson(response);
-  if (!response.ok) throw new Error(`database_request_failed_${response.status}`);
+  if (!response.ok) {
+    const detail = payload && typeof payload === 'object'
+      ? (payload.code || payload.error || payload.message || '')
+      : '';
+    const safeDetail = String(detail).replace(/[^a-z0-9_\-]/gi, '').slice(0, 60);
+    throw new Error(`database_request_failed_${response.status}${safeDetail ? `_${safeDetail}` : ''}`);
+  }
   return payload;
 }
 
