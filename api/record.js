@@ -1,93 +1,42 @@
-const crypto = require("crypto");
+'use strict';
 
-function sendCode(res, code = "", status = 200) {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-  res.setHeader("Pragma", "no-cache");
+const {
+  cleanToken,
+  getOrderByRawToken,
+  claimNextCode,
+  syncProviderCodes,
+} = require('./_smscode');
 
-  const cleanCode =
-    code === null || code === undefined ? "" : String(code).trim();
-
-  return res.status(status).json({ code: cleanCode });
-}
-
-function requireEnv(name) {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing environment variable: ${name}`);
-  return value;
-}
-
-async function getSmsData(path) {
-  const token = requireEnv("SMSCODE_TOKEN");
-  const response = await fetch(`https://api.smscode.gg/v1${path}`, {
-    headers: { Authorization: `Bearer ${token}` }
-  });
-
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result.success === false) {
-    throw new Error("SMSCode request failed");
-  }
-
-  return result.data;
+function sendJson(res, statusCode, payload) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.end(JSON.stringify(payload));
 }
 
 module.exports = async function handler(req, res) {
-  if (req.method !== "GET") {
-    return sendCode(res, "", 405);
-  }
+  if (req.method !== 'GET') return sendJson(res, 405, { code: '', status: 'method_not_allowed' });
 
   try {
-    const url = new URL(req.url, "https://example.invalid");
-    const token = url.searchParams.get("token") || "";
+    const url = new URL(req.url || '/', 'https://vercel.invalid');
+    const token = cleanToken(url.searchParams.get('token'));
+    if (!token) return sendJson(res, 404, { code: '', status: 'not_found' });
 
-    if (!/^[a-f0-9]{64}$/i.test(token)) {
-      return sendCode(res, "", 404);
-    }
+    const order = await getOrderByRawToken(token);
+    await syncProviderCodes(order);
+    const claimed = await claimNextCode(order, token);
+    if (!claimed) return sendJson(res, 200, { code: '', status: 'waiting' });
 
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    const supabaseUrl = requireEnv("SUPABASE_URL").replace(/\/+$/, "");
-    const supabaseSecret = requireEnv("SUPABASE_SECRET_KEY");
-
-    const dbResponse = await fetch(
-      `${supabaseUrl}/rest/v1/sms_orders?access_token_hash=eq.${tokenHash}&select=smscode_order_id&limit=1`,
-      {
-        headers: {
-          apikey: supabaseSecret,
-          Authorization: `Bearer ${supabaseSecret}`
-        }
-      }
-    );
-
-    if (!dbResponse.ok) {
-      return sendCode(res, "", 502);
-    }
-
-    const rows = await dbResponse.json().catch(() => []);
-    const orderId = rows?.[0]?.smscode_order_id;
-
-    if (!orderId) {
-      return sendCode(res, "", 404);
-    }
-
-    const order = await getSmsData(
-      `/orders/${encodeURIComponent(orderId)}`
-    );
-    let code = order?.otp_code;
-
-    if (code === null || code === undefined || code === "") {
-      const activeOrders = await getSmsData("/orders/active").catch(() => []);
-      const matchingOrder = Array.isArray(activeOrders)
-        ? activeOrders.find(
-            (item) => Number(item.id) === Number(orderId)
-          )
-        : null;
-
-      code = matchingOrder?.otp_code;
-    }
-
-    return sendCode(res, code || "");
+    return sendJson(res, 200, {
+      code: claimed.code,
+      status: 'claimed',
+      claim_expires_at: claimed.claim_expires_at,
+    });
   } catch (error) {
-    console.error("Record endpoint error:", error.message);
-    return sendCode(res, "", 500);
+    if (error && error.message === 'order_not_found') return sendJson(res, 404, { code: '', status: 'not_found' });
+    console.error('Record endpoint error:', error && error.message ? error.message : 'unknown');
+    return sendJson(res, 502, { code: '', status: 'server_error' });
   }
 };
