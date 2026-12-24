@@ -36,7 +36,8 @@ module.exports = async function handler(req, res) {
     });
   } catch (error) {
     if (error && error.message === 'order_not_found') return sendJson(res, 404, { code: '', status: 'not_found' });
-    console.error('Record endpoint error:', error && error.message ? error.message : 'unknown');
-    return sendJson(res, 502, { code: '', status: 'server_error' });
+    const errorCode = error && error.message ? String(error.message).replace(/[^a-z0-9_\-]/gi, '').slice(0, 80) : 'unknown';
+    console.error('Record endpoint error:', errorCode);
+    return sendJson(res, 502, { code: '', status: 'server_error', error: errorCode });
   }
 };
