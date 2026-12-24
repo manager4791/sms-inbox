@@ -8,6 +8,7 @@ import json
 import queue
 import sys
 import threading
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -87,6 +88,27 @@ def request_api(method: str, params: dict[str, str] | None = None,
     return result
 
 
+def fetch_idr_to_usd_rate() -> tuple[Decimal, str]:
+    request = Request(
+        "https://api.frankfurter.dev/v2/rate/IDR/USD",
+        headers={"Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, ValueError):
+        raise ApiError("تعذر تحميل سعر الصرف. تأكد من الإنترنت وحاول إعادة تحميل المنتجات.") from None
+
+    try:
+        rate = Decimal(str(payload["rate"]))
+        rate_date = str(payload["date"])
+    except (KeyError, TypeError, InvalidOperation):
+        raise ApiError("مصدر سعر الصرف رجّع بيانات غير مفهومة.") from None
+    if not rate.is_finite() or rate <= 0 or not rate_date:
+        raise ApiError("سعر الصرف غير صالح. حاول إعادة تحميل المنتجات.")
+    return rate, rate_date
+
+
 class SmsInboxApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
@@ -100,6 +122,8 @@ class SmsInboxApp(tk.Tk):
         self._countries: list[dict] = []
         self._services: list[dict] = []
         self._products: list[dict] = []
+        self._usd_rate: Decimal | None = None
+        self._rate_date = ""
         self._country_by_label: dict[str, dict] = {}
         self._service_by_label: dict[str, dict] = {}
         self._product_by_label: dict[str, dict] = {}
@@ -246,11 +270,21 @@ class SmsInboxApp(tk.Tk):
         self.product_box["values"] = ()
         if country and service:
             platform_id = service.get("id") if service.get("id") is not None else service.get("platform_id")
-            self._start_worker("products", lambda: request_api("GET", {
-                "action": "products",
-                "country_id": str(country["id"]),
-                "platform_id": str(platform_id),
-            }))
+
+            def load_products():
+                products_response = request_api("GET", {
+                    "action": "products",
+                    "country_id": str(country["id"]),
+                    "platform_id": str(platform_id),
+                })
+                exchange_rate, rate_date = fetch_idr_to_usd_rate()
+                return {
+                    "data": products_response.get("data"),
+                    "exchange_rate": exchange_rate,
+                    "exchange_rate_date": rate_date,
+                }
+
+            self._start_worker("products", load_products)
         self._update_controls()
 
     def _on_product_selected(self, _event=None) -> None:
@@ -310,10 +344,19 @@ class SmsInboxApp(tk.Tk):
             if not isinstance(values, list):
                 self.status_var.set("تعذر قراءة المنتجات والأسعار.")
                 return
+            rate = payload.get("exchange_rate")
+            if not isinstance(rate, Decimal) or not rate.is_finite() or rate <= 0:
+                self.status_var.set("تعذر تحميل سعر الصرف؛ أعد تحميل المنتجات.")
+                return
+            self._usd_rate = rate
+            self._rate_date = str(payload.get("exchange_rate_date") or "")
             self._products = [item for item in values if isinstance(item, dict)]
             self._product_by_label = {self._product_label(item): item for item in self._products}
             self.product_box["values"] = list(self._product_by_label)
-            self.status_var.set("اختار المنتج والسعر." if self._products else "مفيش منتجات متاحة للخدمة دي.")
+            self.status_var.set(
+                f"الأسعار بالدولار حسب سعر صرف مرجعي بتاريخ {self._rate_date}. اختار المنتج."
+                if self._products else "مفيش منتجات متاحة للخدمة دي."
+            )
         elif name == "buy":
             order = payload.get("order")
             share_url = payload.get("shareUrl")
@@ -335,12 +378,25 @@ class SmsInboxApp(tk.Tk):
         name = str(item.get("name", item.get("title", "")))
         return f"{emoji} {name}".strip() if emoji else name
 
-    @staticmethod
-    def _product_label(item: dict) -> str:
+    def _format_usd(self, price) -> str:
+        if self._usd_rate is None:
+            return "السعر بالدولار غير متاح"
+        try:
+            idr_amount = Decimal(str(price))
+            usd_amount = (idr_amount * self._usd_rate).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        except (InvalidOperation, TypeError, ValueError):
+            return "السعر بالدولار غير متاح"
+        if not idr_amount.is_finite() or idr_amount < 0:
+            return "السعر بالدولار غير متاح"
+        return f"${usd_amount:,.2f} USD"
+
+    def _product_label(self, item: dict) -> str:
         name = str(item.get("name", item.get("title", "")))
         price = item.get("price", item.get("cost"))
         available = item.get("available", item.get("stock", item.get("quantity")))
-        text = f"{name} — {price} IDR" if price is not None else name
+        text = f"{name} — {self._format_usd(price)}" if price is not None else name
         if available is not None:
             text += f" — المتاح: {available}"
         if SmsInboxApp._is_unavailable(available):
@@ -371,9 +427,13 @@ class SmsInboxApp(tk.Tk):
             return
         price = product.get("price", product.get("cost", "غير محدد"))
         product_name = product.get("name", product.get("title", "المنتج المختار"))
+        price_usd = self._format_usd(price)
         confirmed = messagebox.askyesno(
             "تأكيد الشراء",
-            f"هتشتري رقم واحد لخدمة {product_name}.\n\nالسعر: {price} IDR\n\nتأكيد الشراء؟",
+            f"هتشتري رقم واحد لخدمة {product_name}.\n\n"
+            f"السعر التقريبي: {price_usd}\n"
+            f"سعر الصرف المرجعي بتاريخ: {self._rate_date}\n"
+            "الخصم الفعلي يحدده SMSCode وقد يختلف.\n\nتأكيد الشراء؟",
             icon="warning",
             parent=self,
         )
