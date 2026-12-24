@@ -32,6 +32,7 @@ module.exports = async function handler(req, res) {
     return sendJson(res, 200, {
       code: claimed.code,
       status: 'claimed',
+      attempt_no: claimed.attempt_no,
       claim_expires_at: claimed.claim_expires_at,
     });
   } catch (error) {

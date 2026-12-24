@@ -112,7 +112,7 @@ async function getOrderByRawToken(rawToken) {
 
 async function getCodes(orderId) {
   return supabaseRest(
-    `sms_order_codes?sms_order_id=eq.${encodeURIComponent(orderId)}&select=id,code,status,attempt_no,claim_key_hash,claim_expires_at,created_at&order=created_at.asc`,
+    `sms_order_codes?sms_order_id=eq.${encodeURIComponent(orderId)}&select=id,code,status,attempt_no,claim_key_hash,claim_expires_at,created_at&order=created_at.desc,id.desc`,
   );
 }
 
@@ -145,16 +145,23 @@ async function claimNextCode(order, claimKey) {
   const now = Date.now();
   const rows = await getCodes(order.id);
   const claimHash = hashToken(claimKey);
+  const currentAttempt = Number(order.current_attempt || 1);
   const currentClaim = rows.find((item) =>
+    Number(item.attempt_no || 1) === currentAttempt &&
     item.status === 'claimed' &&
     item.claim_key_hash === claimHash &&
     item.claim_expires_at &&
     Date.parse(item.claim_expires_at) > now
   );
   if (currentClaim) {
-    return { code: String(currentClaim.code), claim_expires_at: currentClaim.claim_expires_at };
+    return {
+      code: String(currentClaim.code),
+      attempt_no: currentAttempt,
+      claim_expires_at: currentClaim.claim_expires_at,
+    };
   }
   const candidate = rows.find((item) => {
+    if (Number(item.attempt_no || 1) !== currentAttempt) return false;
     const activeClaim = item.status === 'claimed' && item.claim_expires_at && Date.parse(item.claim_expires_at) > now;
     return item.status === 'new' || (item.status === 'claimed' && !activeClaim);
   });
@@ -170,7 +177,7 @@ async function claimNextCode(order, claimKey) {
     },
   );
   return Array.isArray(updated) && updated[0]
-    ? { code: String(updated[0].code), claim_expires_at: expires }
+    ? { code: String(updated[0].code), attempt_no: currentAttempt, claim_expires_at: expires }
     : null;
 }
 
