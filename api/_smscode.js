@@ -2,7 +2,7 @@
 
 const crypto = require('crypto');
 
-const SMSCODE_API_BASE = 'https://api.smscode.gg/v1';
+const SMSCODE_API_BASE = 'https://api.smscode.gg/v2';
 const CLAIM_SECONDS = 120;
 
 function requireEnv(name) {
