@@ -83,7 +83,7 @@ async function supabaseRest(path, options = {}) {
     signal: AbortSignal.timeout(15000),
   });
   const payload = await readJson(response);
-  if (!response.ok) throw new Error('database_request_failed');
+  if (!response.ok) throw new Error(`database_request_failed_${response.status}`);
   return payload;
 }
 
