@@ -123,22 +123,26 @@ async function syncProviderCodes(order) {
 
   const existing = await getCodes(order.id);
   const known = new Set(existing.map((item) => String(item.code)));
-  const fresh = codes.filter((code) => !known.has(code));
-  if (fresh.length) {
-    const rows = fresh.map((code) => ({
+  // The provider response is authoritative for the current poll. Only the
+  // last code in that response is eligible; older codes in the same response
+  // must not be queued as separate candidates for the current attempt.
+  const latestCode = codes[codes.length - 1];
+  const freshLatest = latestCode && !known.has(latestCode) ? latestCode : '';
+  if (freshLatest) {
+    const rows = [{
       sms_order_id: order.id,
       smscode_order_id: Number(order.smscode_order_id),
-      code,
+      code: freshLatest,
       status: 'new',
       attempt_no: Number(order.current_attempt || 1),
-    }));
+    }];
     await supabaseRest('sms_order_codes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
       body: JSON.stringify(rows),
     });
   }
-  return { providerOrder, codes };
+  return { providerOrder, codes, latestCode };
 }
 
 async function claimNextCode(order, claimKey) {
